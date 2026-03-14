@@ -1,0 +1,425 @@
+\documentclass[10pt, conference, compsocconf]{IEEEtran}
+
+\usepackage[pdftex]{graphicx}
+\graphicspath{{../results/}}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{amsthm}
+\usepackage{algorithm}
+\usepackage{algorithmic}
+\usepackage{array}
+\usepackage{url}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{float}
+
+\newtheorem{definition}{Definition}
+
+\begin{document}
+
+\title{Stochastic Reliability Modeling of Networks\\ Using Continuous-Time Markov Chains}
+
+\author{\IEEEauthorblockN{Research Project Report}\\
+\IEEEauthorblockA{Department of Computer Science / Applied Mathematics}
+}
+
+\maketitle
+
+% ======================================================================
+%  ABSTRACT
+% ======================================================================
+\begin{abstract}
+We present an exact analytical framework and a complementary Monte Carlo verification for evaluating the steady-state availability of networks subject to stochastic component failures.
+Each node in an undirected graph independently alternates between \emph{operational} and \emph{failed} states according to a continuous-time Markov chain (CTMC) with exponential failure rate~$\lambda$ and repair rate~$\mu$.
+The full system state space $\{0,1\}^N$ is enumerated, and the infinitesimal generator matrix~$Q$ is constructed explicitly from the per-node transition rates.
+Steady-state probabilities are obtained by solving the global balance equation $\boldsymbol{\pi} Q = \mathbf{0}$ with a column-substitution technique, and the system availability is defined as the aggregate probability of states whose active-node subgraph remains connected.
+We validate the analytical solution against Gillespie-algorithm simulations with $50$ independent replications and $95\%$ confidence intervals.
+Three canonical topologies (path, mesh, and scale-free) are compared at $N=6$, $\lambda = 0.05$, $\mu = 0.10$.
+The mesh topology achieves availability $A = 0.9822$, the scale-free graph $A = 0.8230$, and the path graph $A = 0.3128$, demonstrating that topological redundancy dominates individual component reliability.
+A sensitivity analysis over the ratio $\rho = \lambda/\mu$ quantifies the degradation profile of each topology.
+\end{abstract}
+
+% ======================================================================
+%  1. INTRODUCTION
+% ======================================================================
+\section{Introduction}
+
+The reliability of distributed systems, such as telecommunications networks, power grids, and cloud infrastructure, depends critically on how the topology absorbs random component failures~\cite{barlow1975statistical, trivedi2002probability}.
+Classical reliability theory treats systems as static series--parallel structures, but modern networks demand models that capture the \emph{temporal} dynamics of failure and repair as stochastic processes.
+
+Continuous-time Markov chains offer a principled framework for this purpose.
+By associating each network component with exponentially distributed failure and repair clocks, the entire system evolves as a CTMC on the state space of binary configurations~\cite{ross2014introduction, trivedi2002probability}.
+The steady-state probability vector---the left null vector of the generator matrix---directly yields the long-run fraction of time the system spends in each operational or degraded mode.
+
+While the mathematical formulation is concise, its practical utility is constrained by the $2^N$ state-space explosion for $N$ components.
+For networks of moderate size, however, exact solutions remain computationally feasible and provide ground truth against which approximate and simulation-based methods can be benchmarked.
+
+\paragraph{Contribution.}
+This paper makes three contributions:
+\begin{enumerate}
+    \item We construct the full CTMC model for network reliability from first principles, making every matrix operation and algebraic step explicit.
+    \item We implement and validate a Gillespie-based Monte Carlo estimator with rigorous confidence intervals.
+    \item We quantify how topology (path redundancy and hub structure) shapes the steady-state availability through comparative experiments and sensitivity analysis.
+\end{enumerate}
+
+% ======================================================================
+%  2. MATHEMATICAL MODEL
+% ======================================================================
+\section{Mathematical Model}
+
+\subsection{State Space}
+
+Consider an undirected connected graph $G = (V, E)$ with $|V| = N$ nodes.
+Each node~$i$ has a binary status $s_i \in \{0, 1\}$, where $s_i = 1$ denotes \emph{operational} and $s_i = 0$ denotes \emph{failed}.
+The system state is the vector $\mathbf{s} = (s_1, s_2, \ldots, s_N) \in \{0,1\}^N$, giving a state space of cardinality
+\begin{equation}
+    |\mathcal{S}| = 2^N.
+    \label{eq:state_space}
+\end{equation}
+For $N = 6$ this yields $64$ states, which is tractable for exact computation.
+
+\begin{definition}[Network Availability]
+The system is \emph{available} in state~$\mathbf{s}$ if and only if the subgraph of~$G$ induced by the set of operational nodes $V_{\text{up}}(\mathbf{s}) = \{i \in V : s_i = 1\}$ is connected and $|V_{\text{up}}(\mathbf{s})| \geq 2$.
+We denote the set of available states by $\mathcal{F} \subseteq \mathcal{S}$.
+\end{definition}
+
+The connectivity requirement captures the fundamental purpose of a network: an isolated surviving node cannot provide end-to-end service.
+
+\subsection{Transition Rates and the Generator Matrix}
+
+Each node fails and recovers independently according to exponential distributions:
+\begin{itemize}
+    \item \textbf{Failure}: an operational node transitions to the failed state at rate $\lambda$ (mean time to failure $= 1/\lambda$).
+    \item \textbf{Repair}: a failed node transitions to the operational state at rate $\mu$ (mean time to repair $= 1/\mu$).
+\end{itemize}
+
+Since exactly one node changes status per transition, two states $\mathbf{s}$ and $\mathbf{s}'$ are connected by a non-zero rate only if they differ in exactly one component (Hamming distance~$1$).
+The off-diagonal entries of the infinitesimal generator matrix $Q \in \mathbb{R}^{2^N \times 2^N}$ are:
+\begin{equation}
+Q_{\mathbf{s},\mathbf{s}'} =
+\begin{cases}
+\lambda, & \text{if } \mathbf{s} \to \mathbf{s}' \text{ is one node failing (1$\to$0)}, \\
+\mu,     & \text{if } \mathbf{s} \to \mathbf{s}' \text{ is one node recovering (0$\to$1)}, \\
+0,       & \text{otherwise (for } \mathbf{s} \neq \mathbf{s}').
+\end{cases}
+\label{eq:off_diag}
+\end{equation}
+
+The diagonal entries enforce the conservation law $\sum_{\mathbf{s}'} Q_{\mathbf{s},\mathbf{s}'} = 0$:
+\begin{equation}
+Q_{\mathbf{s},\mathbf{s}} = -\sum_{\mathbf{s}' \neq \mathbf{s}} Q_{\mathbf{s},\mathbf{s}'}.
+\label{eq:diag}
+\end{equation}
+
+For a state with $k$ operational nodes and $(N-k)$ failed nodes, the total exit rate is $k\lambda + (N-k)\mu$, reflecting the race between the $k$ independent failure clocks and the $(N-k)$ repair clocks.
+
+\subsection{Steady-State Distribution}
+
+The steady-state (stationary) probability vector $\boldsymbol{\pi} = (\pi_\mathbf{s})_{\mathbf{s} \in \mathcal{S}}$ satisfies the global balance equation:
+\begin{equation}
+\boldsymbol{\pi} Q = \mathbf{0}, \quad \sum_{\mathbf{s} \in \mathcal{S}} \pi_\mathbf{s} = 1.
+\label{eq:balance}
+\end{equation}
+
+The matrix $Q$ is singular by construction (each row sums to zero, so $\mathbf{1}$ lies in the right null space).
+To obtain a non-singular system, we replace one equation---the first column of $Q^T$---with the normalisation constraint.
+Concretely, let $A = Q^T$ with $A_{:,0}$ replaced by all ones, and let $\mathbf{b} = (1, 0, \ldots, 0)^T$.
+Then $\boldsymbol{\pi}$ is the unique solution of:
+\begin{equation}
+A \, \boldsymbol{\pi}^T = \mathbf{b}.
+\label{eq:solve}
+\end{equation}
+
+The steady-state \emph{availability} is the aggregate probability of the functional states:
+\begin{equation}
+A_{\text{steady}} = \sum_{\mathbf{s} \in \mathcal{F}} \pi_\mathbf{s}.
+\label{eq:avail}
+\end{equation}
+
+\paragraph{Sanity Check: Independent Nodes.}
+For a $N$-node system without topological constraints (i.e., each node treated independently), the steady-state probability that a single node is operational is:
+\begin{equation}
+    p = \frac{\mu}{\lambda + \mu}.
+    \label{eq:node_avail}
+\end{equation}
+With $\lambda = 0.05$ and $\mu = 0.10$, we obtain $p = 2/3 \approx 0.6667$.
+The probability that all $N$ nodes are simultaneously up is $p^N = (2/3)^6 \approx 0.0878$.
+Our model correctly produces this value for the all-up state under any topology, confirming the generator matrix construction.
+
+% ======================================================================
+%  3. MONTE CARLO VERIFICATION
+% ======================================================================
+\section{Monte Carlo Verification}
+
+\subsection{The Gillespie Stochastic Simulation Algorithm}
+
+The Gillespie algorithm~\cite{gillespie1977exact} generates exact sample paths of the CTMC.
+Given the current state index~$i$:
+
+\begin{enumerate}
+    \item \textbf{Sojourn time.}  The total exit rate is $\Lambda_i = -Q_{i,i}$.
+    The time until the next event is drawn from the exponential distribution:
+    \begin{equation}
+        \Delta t \sim \text{Exp}(\Lambda_i), \quad f(\Delta t) = \Lambda_i \, e^{-\Lambda_i \Delta t}.
+        \label{eq:sojourn}
+    \end{equation}
+
+    \item \textbf{Next state.}  The successor state~$j$ is chosen with probability proportional to the off-diagonal rate:
+    \begin{equation}
+        P(i \to j) = \frac{Q_{i,j}}{\Lambda_i}, \quad j \neq i.
+        \label{eq:transition_prob}
+    \end{equation}
+
+    \item \textbf{Accumulate.}  If the current state is functional, add $\Delta t$ to the cumulative operational time.
+
+    \item \textbf{Advance.}  Set $t \leftarrow t + \Delta t$ and $i \leftarrow j$.
+\end{enumerate}
+
+\begin{algorithm}[t]
+\caption{Gillespie SSA for CTMC Availability}
+\label{alg:gillespie}
+\begin{algorithmic}[1]
+\REQUIRE Generator matrix $Q$, simulation horizon $T$
+\STATE $i \leftarrow$ index of all-up state; $t \leftarrow 0$; $\tau_{\text{up}} \leftarrow 0$
+\WHILE{$t < T$}
+    \STATE $\Lambda_i \leftarrow -Q_{i,i}$
+    \STATE $\Delta t \sim \text{Exp}(\Lambda_i)$
+    \IF{state $i$ is functional}
+        \STATE $\tau_{\text{up}} \leftarrow \tau_{\text{up}} + \min(\Delta t, T - t)$
+    \ENDIF
+    \STATE $t \leftarrow t + \Delta t$
+    \IF{$t < T$}
+        \STATE Choose next state $j$ with $P(i \to j) = Q_{i,j}/\Lambda_i$
+        \STATE $i \leftarrow j$
+    \ENDIF
+\ENDWHILE
+\RETURN $\hat{A} = \tau_{\text{up}} / T$
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Statistical Aggregation}
+
+To quantify the estimator's precision, we execute $R = 50$ independent replications, each with simulation horizon $T = 5000$.
+Let $\hat{A}_1, \ldots, \hat{A}_R$ denote the per-run availability estimates.
+The aggregate estimator and its 95\% confidence interval are:
+\begin{equation}
+    \bar{A} = \frac{1}{R}\sum_{r=1}^{R} \hat{A}_r, \quad
+    \text{CI}_{95\%} = \bar{A} \pm 1.96 \cdot \frac{s}{\sqrt{R}},
+    \label{eq:ci}
+\end{equation}
+where $s$ is the sample standard deviation.
+By the central limit theorem, this interval covers the true availability with approximately $95\%$ probability.
+
+% ======================================================================
+%  4. EXPERIMENTAL SETUP
+% ======================================================================
+\section{Experimental Setup}
+
+\subsection{Topologies}
+
+We compare three topologies with $N = 6$ nodes (see Fig.~\ref{fig:topologies}):
+
+\begin{enumerate}
+    \item \textbf{Path graph} ($|E| = 5$).  A simple chain $0$--$1$--$\cdots$--$5$.  This represents the minimal connected topology with no redundant paths; each internal node is a single point of failure.
+
+    \item \textbf{Complete (Mesh) graph} ($|E| = 15$).  Every node pair is connected.  This provides maximal redundancy: the network remains connected as long as any two nodes survive.
+
+    \item \textbf{Barab\'{a}si--Albert scale-free graph} ($|E| = 8$, $m = 2$).  Generated by preferential attachment~\cite{barabasi1999emergence}, this topology features a power-law degree distribution with a few high-degree ``hub'' nodes.  It models realistic networks such as the Internet and social graphs.
+\end{enumerate}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{topology_diagrams.png}
+\caption{The three network topologies under study, all with $N = 6$ nodes.  Node labels denote identifiers.  Edge count increases from left (Path, $|E|=5$) to right (Complete, $|E|=15$).}
+\label{fig:topologies}
+\end{figure}
+
+\subsection{Parameters}
+
+\begin{itemize}
+    \item Failure rate: $\lambda = 0.05$ (mean time to failure $= 20$ time units).
+    \item Repair rate: $\mu = 0.10$ (mean time to repair $= 10$ time units).
+    \item Failure-to-repair ratio: $\rho = \lambda / \mu = 0.5$.
+    \item Per-node steady-state availability: $p = \mu / (\lambda + \mu) = 2/3$.
+    \item Monte Carlo: $R = 50$ replications, $T = 5000$ per run.
+\end{itemize}
+
+All computations use Python~3 with NumPy for linear algebra, SciPy for the linear system solver, NetworkX for graph operations, and Matplotlib for visualisation.
+The generator matrix is built explicitly---no library calls hide the underlying mathematics.
+
+% ======================================================================
+%  5. RESULTS
+% ======================================================================
+\section{Results}
+
+\subsection{Analytical vs.\ Simulated Availability}
+
+Table~\ref{tab:results} summarises the principal findings.
+The Monte Carlo estimates agree with the analytical values to within the 95\% confidence intervals for all three topologies, confirming the correctness of both the CTMC solver and the Gillespie implementation.
+
+\begin{table}[t]
+\centering
+\caption{Steady-State Availability: Analytical vs.\ Monte Carlo}
+\label{tab:results}
+\begin{tabular}{lccc}
+\toprule
+Topology & $A_{\text{analytical}}$ & $\bar{A}_{\text{MC}}$ & 95\% CI \\
+\midrule
+Path            & 0.3128 & 0.3093 & [0.3032, 0.3155] \\
+Complete (Mesh) & 0.9822 & 0.9816 & [0.9803, 0.9828] \\
+Scale-Free (BA) & 0.8230 & 0.8230 & [0.8182, 0.8278] \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{availability_comparison.png}
+\caption{Grouped bar chart of analytical and Monte Carlo availability estimates per topology, with 95\% confidence intervals on the MC bars.}
+\label{fig:bars}
+\end{figure}
+
+\subsection{Monte Carlo Convergence}
+
+Fig.~\ref{fig:convergence} plots the running time-averaged availability $\hat{A}(t)$ against simulation time, averaged over $R = 50$ replications.
+All three curves converge monotonically to the analytical value (dashed horizontal lines).
+The mesh topology converges fastest due to its low variance---the system is almost always connected---while the path graph exhibits the highest variance because it oscillates frequently between available and unavailable states.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{convergence_plot.png}
+\caption{Monte Carlo convergence: running availability averaged over 50 replications.  Dashed lines indicate the exact analytical steady-state values.}
+\label{fig:convergence}
+\end{figure}
+
+\subsection{Sensitivity to Failure--Repair Ratio}
+
+Fig.~\ref{fig:sensitivity} shows the analytical availability as a function of $\rho = \lambda / \mu$ over the range $[0.1, 1.5]$.
+All topologies degrade as the ratio increases (failures become more frequent relative to repairs), and the rate of degradation varies across the three models:
+
+\begin{itemize}
+    \item The \textbf{complete graph} is remarkably resilient.  Its availability remains above $0.90$ until $\rho \approx 0.9$, and above $0.5$ even at $\rho = 1.5$.  This is because the system tolerates up to $N - 2 = 4$ simultaneous failures before losing connectivity.
+    \item The \textbf{scale-free graph} degrades at an intermediate rate.  Its hub-and-spoke structure provides some redundancy through hub connectivity, but a hub failure can rapidly fragment the network.
+    \item The \textbf{path graph} degrades rapidly and essentially linearly.  Any single interior node failure disconnects the graph, making the availability strongly sensitive to $\rho$.
+\end{itemize}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{sensitivity_analysis.png}
+\caption{Sensitivity analysis: steady-state availability vs.\ the failure-to-repair ratio $\rho = \lambda/\mu$ for each topology.}
+\label{fig:sensitivity}
+\end{figure}
+
+\subsection{State-Space Structure}
+
+Table~\ref{tab:states} reports the number of functional (available) states $|\mathcal{F}|$ out of $2^6 = 64$ total states for each topology.
+The fraction $|\mathcal{F}|/|\mathcal{S}|$ provides an intuitive measure of ``topological robustness'': more functional states mean more configurations can tolerate failures without losing connectivity.
+
+\begin{table}[t]
+\centering
+\caption{State-Space Breakdown ($N = 6$, $|\mathcal{S}| = 64$)}
+\label{tab:states}
+\begin{tabular}{lcccc}
+\toprule
+Topology & $|E|$ & $|\mathcal{F}|$ & $|\mathcal{F}|/|\mathcal{S}|$ & $A_{\text{steady}}$ \\
+\midrule
+Path            & 5  & 15 & 23.4\% & 0.3128 \\
+Complete (Mesh) & 15 & 57 & 89.1\% & 0.9822 \\
+Scale-Free (BA) & 8  & 41 & 64.1\% & 0.8230 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ======================================================================
+%  6. DISCUSSION
+% ======================================================================
+\section{Discussion}
+
+\subsection{Topological Redundancy as the Dominant Factor}
+
+The results demonstrate that topological structure, rather than individual component reliability, is the primary determinant of system availability under stochastic failure.
+All three topologies share identical per-node parameters ($\lambda = 0.05$, $\mu = 0.10$, individual node availability $p = 2/3$), yet their system-level availabilities vary by a factor of nearly three, ranging from $0.31$ to $0.98$.
+
+The high availability of the mesh topology stems from its exhaustive edge connectivity. The complete graph has $\binom{N}{2} = 15$ edges, creating extensive path redundancy.
+The system remains functional unless fewer than $2$ nodes survive---an event of very low probability.
+Conversely, the path graph has $N - 1 = 5$ edges and zero redundant paths; any single internal node failure partitions the graph.
+
+\subsection{Scale-Free Vulnerability}
+
+The Barab\'{a}si--Albert topology occupies a middle ground ($A = 0.823$) that reflects its heterogeneous degree distribution.
+While the high-degree hubs provide connectivity when present, their failure is catastrophic because many lower-degree nodes lose their only path through the hub.
+This vulnerability to hub failure is characteristic of scale-free networks~\cite{albert2000error, barabasi1999emergence}.
+
+In a random-failure scenario (as modelled here), the hub is no more likely to fail than any other node, which partially protects the network.
+However, the sensitivity analysis (Fig.~\ref{fig:sensitivity}) reveals that the scale-free topology degrades faster than the complete graph as $\rho$ increases, since the marginal loss of redundancy per hub failure is significant.
+
+\subsection{Scalability Limitations}
+
+The exponential state-space growth $2^N$ is the principal limitation of exact CTMC analysis.
+For $N = 6$, the $64 \times 64$ generator matrix is solved in milliseconds.
+At $N = 20$, the state space exceeds $10^6$ states, making exact methods impractical without state-space reduction techniques such as symmetry exploitation, binary decision diagrams, or approximate aggregation~\cite{trivedi2002probability}.
+
+Monte Carlo simulation, by contrast, scales linearly in the network size (each step requires evaluating $N$ possible transitions), making it suitable for large networks where exact solutions are infeasible.
+The trade-off is statistical precision: more replications or longer simulation horizons are needed to reduce estimator variance.
+
+\subsection{Practical Implications}
+
+For network designers, the key takeaway is that investing in topological redundancy (additional links, mesh interconnections, and multi-homed attachments) yields far greater reliability improvements than reducing individual component failure rates.
+A mesh topology with $\rho = 1.0$ (equal failure and repair rates) outperforms a path topology with $\rho = 0.1$ (repairs ten times faster than failures).
+
+% ======================================================================
+%  7. CONCLUSION
+% ======================================================================
+\section{Conclusion}
+
+This study provided a validated continuous-time Markov chain model for network reliability, employing both explicit state-space enumeration and Monte Carlo simulation. Analytical steady-state availability was validated through Gillespie-algorithm simulations with $95\%$ confidence intervals.
+
+Comparative experiments across path, complete, and scale-free topologies with $N = 6$ nodes demonstrate that:
+\begin{itemize}
+    \item Topological redundancy dominates component-level reliability.
+    \item Complete graphs achieve availability exceeding $0.98$ even at moderately high failure rates.
+    \item Scale-free networks offer intermediate reliability but are vulnerable to hub failures.
+    \item Path graphs degrade rapidly under any non-trivial failure rate.
+\end{itemize}
+
+Future work should address the $2^N$ state-space barrier through approximate CTMC methods (e.g., lumped Markov chains), incorporate dependent failures (common-cause, cascading), and extend the model to edge failures and heterogeneous rates.
+
+% ======================================================================
+%  REFERENCES
+% ======================================================================
+\begin{thebibliography}{10}
+
+\bibitem{trivedi2002probability}
+K.~S. Trivedi, \emph{Probability and Statistics with Reliability, Queuing, and Computer Science Applications}, 2nd~ed.\hspace{0.5em} John Wiley \& Sons, 2002.
+
+\bibitem{barlow1975statistical}
+R.~E. Barlow and F.~Proschan, \emph{Statistical Theory of Reliability and Life Testing: Probability Models}.\hspace{0.5em} Holt, Rinehart and Winston, 1975.
+
+\bibitem{ross2014introduction}
+S.~M. Ross, \emph{Introduction to Probability Models}, 11th~ed.\hspace{0.5em} Academic Press, 2014.
+
+\bibitem{gillespie1977exact}
+D.~T. Gillespie, ``Exact stochastic simulation of coupled chemical reactions,'' \emph{The Journal of Physical Chemistry}, vol.~81, no.~25, pp.~2340--2361, 1977.
+
+\bibitem{barabasi1999emergence}
+A.-L. Barab\'{a}si and R.~Albert, ``Emergence of scaling in random networks,'' \emph{Science}, vol.~286, no.~5439, pp.~509--512, 1999.
+
+\bibitem{albert2000error}
+R.~Albert, H.~Jeong, and A.-L. Barab\'{a}si, ``Error and attack tolerance of complex networks,'' \emph{Nature}, vol.~406, no.~6794, pp.~378--382, 2000.
+
+\bibitem{bollobas2001random}
+B.~Bollob\'{a}s, \emph{Random Graphs}, 2nd~ed.\hspace{0.5em} Cambridge University Press, 2001.
+
+\bibitem{norris1998markov}
+J.~R. Norris, \emph{Markov Chains}.\hspace{0.5em} Cambridge University Press, 1998.
+
+\bibitem{stewart2009probability}
+W.~J. Stewart, \emph{Probability, Markov Chains, Queues, and Simulation}.\hspace{0.5em} Princeton University Press, 2009.
+
+\bibitem{sahner2012performance}
+R.~A. Sahner, K.~S. Trivedi, and A.~Puliafito, \emph{Performance and Reliability Analysis of Computer Systems}.\hspace{0.5em} Springer, 2012.
+
+\end{thebibliography}
+
+\end{document}
