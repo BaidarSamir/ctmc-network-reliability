@@ -159,22 +159,6 @@ Full derivation, proofs, and discussion in [`report/Rapport.pdf`](report/Rapport
 
 ---
 
-
-## Visualizations
-
-### Availability Comparison
-![Availability Comparison](results/availability_comparison.png)
-
-### Convergence Plot
-![Convergence Plot](results/convergence_plot.png)
-
-### Sensitivity Analysis
-![Sensitivity Analysis](results/sensitivity_analysis.png)
-
-### Topology Diagrams
-![Topology Diagrams](results/topology_diagrams.png)
-
-
 ---
 
 
