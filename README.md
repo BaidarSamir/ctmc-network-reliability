@@ -1,49 +1,114 @@
-# ctmc-network-reliability
+# CTMC Network Reliability Analysis
 
-Exact analytical and Monte Carlo verification of steady-state availability for networks under stochastic node failures, modeled as Continuous-Time Markov Chains (CTMC).
-
-This is a research project, not a library. The goal is to make every mathematical step explicit — from generator matrix construction to Gillespie simulation — and to study how network topology shapes long-run reliability.
+**A comparative study of network topology reliability using Continuous-Time Markov Chains (CTMC) and Monte Carlo simulations.**
 
 ---
 
-## What it does
+## Abstract
 
-Each node in an undirected graph independently alternates between *operational* and *failed* states with exponential failure rate λ and repair rate μ. The full system state space {0,1}^N is enumerated, the infinitesimal generator matrix Q is built from first principles, and the steady-state probability vector π is obtained by solving πQ = 0. System availability is defined as the aggregate probability of states whose active-node subgraph remains connected.
+This project investigates the steady-state availability of networks under stochastic node failures. By modeling the system as a Continuous-Time Markov Chain (CTMC), we derive exact analytical solutions for system availability and validate them against Monte Carlo simulations using the Gillespie algorithm. 
 
-Results are validated against Gillespie-algorithm Monte Carlo simulations with 50 independent replications and 95% confidence intervals.
-
-Three canonical topologies are compared:
-- **Path graph** — minimal connectivity, no redundant paths
-- **Complete (Mesh) graph** — maximal redundancy
-- **Barabási–Albert scale-free graph** — hub-and-spoke structure, models realistic networks
+The study compares three canonical network topologies—Path, Complete (Mesh), and Scale-Free (Barabási–Albert)—demonstrating how topological redundancy influences long-run reliability.
 
 ---
 
-## Key results (N=6, λ=0.05, μ=0.10)
+## Methodology
 
-| Topology | Analytical A | Monte Carlo Ā | 95% CI |
-|----------|-------------|----------------|--------|
-| Path | 0.3128 | 0.3093 | [0.3032, 0.3155] |
-| Complete (Mesh) | 0.9822 | 0.9816 | [0.9803, 0.9828] |
-| Scale-Free (BA) | 0.8230 | 0.8230 | [0.8182, 0.8278] |
+### 1. Mathematical Model
+Consider a network $G(V, E)$ with $N$ nodes.
+*   **Failure Process**: Each node $i$ fails independently with rate $\lambda$ (exponential inter-arrival times).
+*   **Repair Process**: A failed node is repaired with rate $\mu$ (exponential repair times).
+*   **System State**: The state is a vector $x \in \{0, 1\}^N$, where 1 represents operational and 0 represents failed. This generates a state space of size $2^N$.
+*   **Generator Matrix**: The infinitesimal generator matrix $Q$ is constructed from first principles based on state transitions.
 
-All three topologies share identical per-node parameters. The nearly threefold spread in system availability (0.31 → 0.98) demonstrates that topological redundancy dominates individual component reliability.
+The steady-state probability vector $\pi$ is found by solving the linear system:
+$$ \pi Q = 0, \quad \sum \pi_i = 1 $$
+
+### 2. Availability Metric
+The system is defined as **operational** if the subgraph induced by the active nodes remains connected.
+$$ A = \sum_{x \in S_{\text{connected}}} \pi(x) $$
+
+### 3. Simulation Approach
+To validate the analytical results, we employ **Monte Carlo simulations** using the **Gillespie Algorithm** (Stochastic Simulation Algorithm).
+*   Time-to-next-event is sampled from an exponential distribution.
+*   50 independent replications are performed to estimate mean availability and 95% confidence intervals.
+
+### 4. Topologies Evaluated
+We analyze three distinct graph structures ($N=6$):
+*   **Path Graph**: Minimal redundancy; any node failure partitions the network.
+*   **Complete Graph**: Maximal redundancy; robust against multiple failures.
+*   **Scale-Free (BA)**: Preferential attachment model; characteristic of real-world networks (e.g., Internet, social graphs).
+
+![Network Topologies](results/topology_diagrams.png)
+*Figure 1: Visual representation of the three network topologies analyzed.*
 
 ---
 
-## Project structure
+## Results
+
+Experiments were conducted with $N=6$, failure rate $\lambda=0.05$, and repair rate $\mu=0.10$.
+
+### Analytical vs. Monte Carlo Verification
+The simulation results show excellent agreement with the exact CTMC solutions, verifying the correctness of the generator matrix construction.
+
+![Availability Comparison](results/availability_comparison.png)
+*Figure 2: Comparison of Analytical (Exact) and Monte Carlo (Simulated) steady-state availability.*
+
+| Topology | Analytical $A$ | Monte Carlo $\bar{A}$ | 95% CI |
+| :--- | :---: | :---: | :---: |
+| **Path** | 0.3128 | 0.3093 | [0.3032, 0.3155] |
+| **Complete (Mesh)** | 0.9822 | 0.9816 | [0.9803, 0.9828] |
+| **Scale-Free (BA)** | 0.8230 | 0.8230 | [0.8182, 0.8278] |
+
+**Key Finding**: Despite identical component reliability, the Complete graph achieves $\sim 98\%$ availability compared to only $\sim 31\%$ for the Path graph, quantifying the massive impact of redundancy.
+
+### Convergence Analysis
+The running availability $\hat{A}(t)$ from the Monte Carlo simulation converges to the analytical steady-state value as expected.
+
+![Convergence Plot](results/convergence_plot.png)
+*Figure 3: Time-domain convergence of the Monte Carlo simulation.*
+
+### Sensitivity Analysis
+We explore how system availability degrades as the failure-to-repair ratio $\rho = \lambda/\mu$ increases.
+
+![Sensitivity Analysis](results/sensitivity_analysis.png)
+*Figure 4: Impact of increasing component failure rates on system availability.*
+
+---
+
+## Usage
+
+### Requirements
+Ensure you have Python 3 installed. Install the dependencies:
+```bash
+pip install -r requirements.txt
+```
+
+### Running the Experiment
+To reproduce the analysis and generate all figures:
+```bash
+python src/main.py
+```
+This will:
+1.  Solve the CTMC matrices for all topologies.
+2.  Run Monte Carlo simulations.
+3.  Generate and save plots to the `results/` directory.
+
+---
+
+## Project Structure
 
 ```
 ctmc-network-reliability/
 ├── src/
-│   ├── ctmc_model.py       # State space enumeration, generator matrix Q
-│   ├── simulation.py       # Gillespie SSA, confidence interval estimation
-│   ├── topologies.py       # Graph constructors (path, complete, BA)
-│   ├── analysis.py         # Results generation & sensitivity sweep (parameters here)
+│   ├── ctmc_model.py       # State space enumeration & Generator matrix Q construction
+│   ├── simulation.py       # Gillespie SSA implementation & Monte Carlo logic
+│   ├── topologies.py       # Graph constructors (NetworkX wrappers)
+│   ├── analysis.py         # Orchestration, plotting, and sensitivity analysis
 │   └── main.py             # Entry point
-├── results/                # Generated figures and tables
+├── results/                # Output figures (PNGs) and tables
 ├── report/
-│   └── paper.tex           # LaTeX source for the research report
+│   └── paper.tex           # LaTeX source for the formal report
 ├── requirements.txt
 └── README.md
 ```
@@ -90,9 +155,28 @@ The system state is a binary vector s ∈ {0,1}^N. Two states are connected in Q
 
 The sanity check: with λ=0.05 and μ=0.10, the per-node steady-state availability is p = μ/(λ+μ) = 2/3, and the all-up state probability should be p^6 ≈ 0.0878. The model reproduces this exactly under any topology.
 
-Full derivation, proofs, and discussion in [`report/paper.tex`](report/paper.tex).
+Full derivation, proofs, and discussion in [`report/Rapport.pdf`](report/Rapport.pdf).
 
 ---
+
+
+## Visualizations
+
+### Availability Comparison
+![Availability Comparison](results/availability_comparison.png)
+
+### Convergence Plot
+![Convergence Plot](results/convergence_plot.png)
+
+### Sensitivity Analysis
+![Sensitivity Analysis](results/sensitivity_analysis.png)
+
+### Topology Diagrams
+![Topology Diagrams](results/topology_diagrams.png)
+
+
+---
+
 
 ## Scalability note
 
@@ -107,3 +191,5 @@ Exact CTMC analysis requires enumerating 2^N states. For N=6 this is 64 states �
 - Barabási, A.-L. and Albert, R. "Emergence of scaling in random networks." *Science*, 286(5439), 1999.
 - Norris, J.R. *Markov Chains*. Cambridge University Press, 1998.
 - Albert, R., Jeong, H., and Barabási, A.-L. "Error and attack tolerance of complex networks." *Nature*, 406, 2000.
+
+
